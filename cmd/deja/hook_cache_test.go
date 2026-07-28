@@ -14,16 +14,17 @@ import (
 func TestCachedHookDigestServesWithinTTLAndInvalidates(t *testing.T) {
 	hermeticEnv(t)
 	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	cwd := filepath.Join(t.TempDir(), "tmp", "proj")
+	if err := os.MkdirAll(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	projectDir := filepath.Join(claudeRoot, strings.ReplaceAll(filepath.ToSlash(cwd), "/", "-"))
 	old := time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-proj", "one.jsonl"), "one", []string{
+	writeClaudeFixture(t, filepath.Join(projectDir, "one.jsonl"), "one", []string{
 		`{"type":"user","sessionId":"one","timestamp":"` + old + `","message":{"role":"user","content":"the original digest content marker_alpha"}}`,
 	})
 	dir := index.DefaultDir()
 	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	cwd := filepath.Join(t.TempDir(), "tmp", "proj")
-	if err := os.MkdirAll(cwd, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", cwd)
@@ -34,7 +35,7 @@ func TestCachedHookDigestServesWithinTTLAndInvalidates(t *testing.T) {
 	}
 	// New work lands, index updated — but within the TTL the hook must serve
 	// the cached digest without touching the index.
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-proj", "two.jsonl"), "two", []string{
+	writeClaudeFixture(t, filepath.Join(projectDir, "two.jsonl"), "two", []string{
 		`{"type":"user","sessionId":"two","timestamp":"` + time.Now().Add(-25*time.Hour).UTC().Format(time.RFC3339) + `","message":{"role":"user","content":"a fresher session marker_beta"}}`,
 	})
 	if err := index.Ensure(dir, "", true, nil); err != nil {
