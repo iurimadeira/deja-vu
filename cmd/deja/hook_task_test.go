@@ -10,7 +10,6 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func TestTaskScoresRanksByFileOverlap(t *testing.T) {
@@ -112,7 +111,7 @@ func TestHookContextReceiptNamesTaskFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	proj := sources.ClaudeProjectName(repo)
+	proj := strings.ReplaceAll(filepath.ToSlash(repo), "/", "-")
 	old := time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
 	fresh := time.Now().Add(-1 * time.Hour).UTC().Format(time.RFC3339)
 	writeClaudeFixture(t, filepath.Join(claudeRoot, proj, "task.jsonl"), "task", []string{

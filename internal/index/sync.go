@@ -22,6 +22,7 @@ type SyncRecord struct {
 	Harness   string    `json:"harness"`
 	SessionID string    `json:"session_id"`
 	Project   string    `json:"project"`
+	ProjectID string    `json:"project_id,omitempty"`
 	Role      string    `json:"role"`
 	Text      string    `json:"text"`
 	Time      time.Time `json:"time"`
@@ -94,7 +95,7 @@ func exportRecordsDeferred(dir, outDir string, full bool) (int, func() error, er
 			return
 		}
 		text, _ := redact.Text(r.Text)
-		rec := SyncRecord{Harness: meta.Harness, SessionID: meta.ID, Project: meta.Project, Role: r.Role, Text: text, Time: r.Time}
+		rec := SyncRecord{Harness: meta.Harness, SessionID: meta.ID, Project: meta.Project, ProjectID: meta.ProjectID, Role: r.Role, Text: text, Time: r.Time}
 		bySource[source] = append(bySource[source], rec)
 		if r.Time.UnixNano() > nextWatermarks[source] {
 			nextWatermarks[source] = r.Time.UnixNano()
@@ -200,7 +201,7 @@ func Import(dir, inDir string) (int, error) {
 			recsByKey[key] = append(recsByKey[key], Record{Key: key, Role: sr.Role, Text: text, Time: sr.Time, SourcePath: syncImportPath})
 			meta := metas[key]
 			if meta.ID == "" {
-				meta = SessionMeta{ID: importID, Harness: sr.Harness, Project: "imported:" + sr.Project, Path: syncImportPath}
+				meta = SessionMeta{ID: importID, Harness: sr.Harness, Project: "imported:" + sr.Project, ProjectID: sr.ProjectID, Path: syncImportPath}
 			}
 			if meta.Started.IsZero() || (!sr.Time.IsZero() && sr.Time.Before(meta.Started)) {
 				meta.Started = sr.Time

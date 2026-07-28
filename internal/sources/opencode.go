@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/projectid"
 )
 
 // SQLite3Available reports whether the sqlite3 CLI the opencode parser
@@ -131,7 +132,9 @@ func ParseOpencodeDBWhere(db, where string, limit int) ([]model.Session, error) 
 		s := by[id]
 		if s == nil {
 			dir, _ := r["directory"].(string)
-			s = &model.Session{Harness: "opencode", ID: id, Project: projectName(dir), Path: dir, Started: parseTimeAny(r["time_created"]), Updated: parseTimeAny(r["time_updated"])}
+			project := projectName(dir)
+			identity, _ := projectid.Resolve(dir)
+			s = &model.Session{Harness: "opencode", ID: id, Project: project, ProjectID: identity.ID, Path: dir, Started: parseTimeAny(r["time_created"]), Updated: parseTimeAny(r["time_updated"])}
 			by[id] = s
 		}
 		role := str(r["role"])

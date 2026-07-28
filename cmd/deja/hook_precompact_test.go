@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/search"
 )
 
 func withHookStdin(t *testing.T, payload string) {
@@ -29,6 +30,7 @@ func withHookStdin(t *testing.T, payload string) {
 func TestHookContextCompactLead(t *testing.T) {
 	tmp := hermeticEnv(t)
 	t.Setenv("DEJA_INDEX_DIR", filepath.Join(tmp, "idx"))
+	t.Setenv("DEJA_RECALL", search.RecallAggressive)
 	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-tmp-p", "s.jsonl"), "s", []string{
 		`{"type":"user","sessionId":"s","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"compact survivor fact"}}`,
 	})

@@ -217,7 +217,7 @@ func relevanceSearch(dir string, m Manifest, o query.Options) (SearchResult, err
 	if len(terms) < 2 {
 		return SearchResult{}, nil
 	}
-	metas, _, anyMatched, termsKnown := relevantMetasCounts(dir, m, nil, terms, 50)
+	metas, _, anyMatched, termsKnown := relevantMetasCounts(dir, m, "", nil, terms, 50)
 	if len(metas) == 0 {
 		return SearchResult{}, nil
 	}
@@ -283,6 +283,18 @@ const dejaVuIDFFloor = 2.0
 // INFORMATIVE terms hit (idf >= dejaVuIDFFloor) — callers gate on it so
 // generic words cannot manufacture a confident "you have been here".
 func ProjectRelevant(dir string, projects, terms []string, n int) ([]model.Session, []int, error) {
+	return projectRelevant(dir, "", projects, terms, n)
+}
+
+// ProjectRelevantID is ProjectRelevant scoped by exact canonical identity.
+func ProjectRelevantID(dir, projectID string, terms []string, n int) ([]model.Session, []int, error) {
+	if projectID == "" {
+		return nil, nil, nil
+	}
+	return projectRelevant(dir, projectID, nil, terms, n)
+}
+
+func projectRelevant(dir, projectID string, projects, terms []string, n int) ([]model.Session, []int, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -295,7 +307,7 @@ func ProjectRelevant(dir string, projects, terms []string, n int) ([]model.Sessi
 	if err != nil {
 		return nil, nil, err
 	}
-	metas, matched := relevantMetasMatched(dir, m, projects, terms, n)
+	metas, matched := relevantMetasMatched(dir, m, projectID, projects, terms, n)
 	if len(metas) == 0 {
 		return nil, nil, nil
 	}
@@ -306,8 +318,8 @@ func ProjectRelevant(dir string, projects, terms []string, n int) ([]model.Sessi
 	return out, matched, nil
 }
 
-func relevantMetasMatched(dir string, m Manifest, projects, terms []string, n int) ([]SessionMeta, []int) {
-	metas, informative, _, _ := relevantMetasCounts(dir, m, projects, terms, n)
+func relevantMetasMatched(dir string, m Manifest, projectID string, projects, terms []string, n int) ([]SessionMeta, []int) {
+	metas, informative, _, _ := relevantMetasCounts(dir, m, projectID, projects, terms, n)
 	return metas, informative
 }
 
@@ -315,9 +327,15 @@ func relevantMetasMatched(dir string, m Manifest, projects, terms []string, n in
 // each session matched — the noise gate for full-index relevance search,
 // where demanding two rare terms also rejects real answers that pair one
 // rare word with one ordinary one.
-func relevantMetasCounts(dir string, m Manifest, projects, terms []string, n int) ([]SessionMeta, []int, []int, int) {
+func relevantMetasCounts(dir string, m Manifest, projectID string, projects, terms []string, n int) ([]SessionMeta, []int, []int, int) {
 	inProject := map[uint32]SessionMeta{}
 	for _, meta := range m.Sessions {
+		if projectID != "" {
+			if meta.ProjectID == projectID {
+				inProject[meta.Ord] = meta
+			}
+			continue
+		}
 		if len(projects) == 0 { // empty scope = whole index
 			inProject[meta.Ord] = meta
 			continue
@@ -794,6 +812,36 @@ func RecentProjects(dir string, projects []string, perName int) ([]model.Session
 				metas = append(metas, meta)
 			}
 		}
+	}
+	return sessionsForMetas(dir, metas)
+}
+
+// RecentProjectID returns recent sessions matching one exact canonical ID.
+func RecentProjectID(dir, projectID string, n int) ([]model.Session, error) {
+	if projectID == "" {
+		return nil, nil
+	}
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	unlock, err := lockDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	m, err := readManifestCached(dir)
+	if err != nil {
+		return nil, err
+	}
+	var metas []SessionMeta
+	for _, meta := range m.Sessions {
+		if meta.ProjectID == projectID {
+			metas = append(metas, meta)
+		}
+	}
+	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
+	if n > 0 && len(metas) > n {
+		metas = metas[:n]
 	}
 	return sessionsForMetas(dir, metas)
 }

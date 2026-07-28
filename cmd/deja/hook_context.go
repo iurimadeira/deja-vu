@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/projectid"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
@@ -291,19 +291,22 @@ func hookDigestResult(dir string) (string, int, int64, []string) {
 	// task signal) are independent forks — overlap them.
 	taskCh := make(chan []string, 1)
 	go func() { taskCh <- changedTaskFiles(cwd) }()
-	names := digest.ProjectNameCandidates(cwd)
+	identity, err := projectid.Resolve(cwd)
+	if err != nil || identity.ID == "" {
+		return "", 0, 0, nil
+	}
 	mark("names+worktrees")
 	pol := policy.Load()
 	mark("policy")
 	var ss []model.Session
 	seen := map[string]bool{}
-	lookupNames := names
+	var candidates []model.Session
+	var aggressiveProjects []string
 	if mode == search.RecallAggressive {
 		recent, err := index.Recent(dir, 12)
 		if err == nil {
-			lookupNames = nil
 			for _, s := range recent {
-				lookupNames = append(lookupNames, s.Project)
+				aggressiveProjects = append(aggressiveProjects, s.Project)
 			}
 		}
 	}
@@ -316,18 +319,21 @@ func hookDigestResult(dir string) (string, int, int64, []string) {
 	if len(taskFiles) > 0 {
 		perName = 12
 	}
-	if got, err := index.RecentProjects(dir, lookupNames, perName); err == nil {
-		for _, s := range got {
-			if !pol.Allows(policy.ActivationAuto, s.Project) {
-				continue
-			}
-			k := s.Harness + ":" + s.ID
-			if seen[k] {
-				continue
-			}
-			seen[k] = true
-			ss = append(ss, s)
+	if mode != search.RecallAggressive {
+		candidates, _ = index.RecentProjectID(dir, identity.ID, perName)
+	} else {
+		candidates, _ = index.RecentProjects(dir, aggressiveProjects, perName)
+	}
+	for _, s := range candidates {
+		if !pol.Allows(policy.ActivationAuto, s.Project) {
+			continue
 		}
+		k := s.Harness + ":" + s.ID
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		ss = append(ss, s)
 	}
 	mark("load-sessions")
 	if len(ss) == 0 {
@@ -351,7 +357,7 @@ func hookDigestResult(dir string) (string, int, int64, []string) {
 		}
 	}
 	mark("task-scores")
-	result := search.BuildAutoRecall(ss, search.AutoRecallOptions{Mode: mode, ProjectNames: names, TaskScores: scores})
+	result := search.BuildAutoRecall(ss, search.AutoRecallOptions{Mode: mode, ProjectID: identity.ID, TaskScores: scores})
 	mark("build-digest")
 	if result.Sessions == 0 {
 		matched = nil

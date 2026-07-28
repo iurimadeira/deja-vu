@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/projectid"
 )
 
 // ClaudeConfigDir is the directory Claude Code keeps its state in
@@ -62,7 +63,15 @@ func ParseClaudeFileFromOffset(path string, offset int64) ([]model.Session, erro
 }
 
 func parseClaudeFileFromOffset(path string, offset int64) ([]model.Session, error) {
-	s := model.Session{Harness: "claude", ID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Project: claudeProjectName(claudeProjectDir(path)), Path: path}
+	projectDir := claudeProjectDir(path)
+	project := claudeProjectName(projectDir)
+	identity := projectid.Token(filepath.Base(projectDir), project)
+	if resolved := resolveEncodedPath(filepath.Base(projectDir)); resolved != "" {
+		if id, err := projectid.Resolve(resolved); err == nil {
+			identity = id
+		}
+	}
+	s := model.Session{Harness: "claude", ID: strings.TrimSuffix(filepath.Base(path), ".jsonl"), Project: project, ProjectID: identity.ID, Path: path}
 	err := scanJSONLFromOffset(path, offset, func(m map[string]any) {
 		typ, _ := m["type"].(string)
 		if typ != "user" && typ != "assistant" {

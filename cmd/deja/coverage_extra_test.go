@@ -752,6 +752,7 @@ func TestHookDigestPlainAndLimitBranches(t *testing.T) {
 	tmp := hermeticEnv(t)
 	idx := filepath.Join(tmp, "index.db")
 	t.Setenv("DEJA_INDEX_DIR", idx)
+	t.Setenv("DEJA_RECALL", search.RecallAggressive)
 	claudeRoot := filepath.Join(tmp, "claude")
 	projDir := filepath.Join(claudeRoot, "-tmp-many")
 	for i := 0; i < 4; i++ {
@@ -786,7 +787,7 @@ func TestHookDigestPlainAndLimitBranches(t *testing.T) {
 	_ = w.Close()
 	os.Stdout = old
 	_, _ = io.Copy(&out, r)
-	if !strings.Contains(out.String(), "many project memory") || strings.Count(out.String(), "many project memory") > 3 {
+	if !strings.Contains(out.String(), "many project memory") || strings.Count(out.String(), "many project memory") > 6 {
 		t.Fatalf("plain hook out=%q", out.String())
 	}
 }

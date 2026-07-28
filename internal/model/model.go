@@ -9,14 +9,15 @@ type Message struct {
 }
 
 type Session struct {
-	ID       string    `json:"id"`
-	Harness  string    `json:"harness"`
-	Project  string    `json:"project"`
-	Path     string    `json:"path,omitempty"`
-	Title    string    `json:"title,omitempty"`
-	Started  time.Time `json:"started"`
-	Updated  time.Time `json:"updated"`
-	Messages []Message `json:"messages,omitempty"`
+	ID        string    `json:"id"`
+	Harness   string    `json:"harness"`
+	Project   string    `json:"project"`
+	ProjectID string    `json:"project_id,omitempty"`
+	Path      string    `json:"path,omitempty"`
+	Title     string    `json:"title,omitempty"`
+	Started   time.Time `json:"started"`
+	Updated   time.Time `json:"updated"`
+	Messages  []Message `json:"messages,omitempty"`
 }
 
 func (s *Session) Touch(t time.Time) {

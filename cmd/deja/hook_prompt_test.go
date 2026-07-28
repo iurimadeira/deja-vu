@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,20 +20,16 @@ import (
 
 func TestHookPromptInjectsOnRelevantHit(t *testing.T) {
 	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	projectDir, cwd := encodedHookProject(t, "beta")
 	old := time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "beta", "hookfix.jsonl"), "hookfix", []string{
+	writeClaudeFixture(t, filepath.Join(projectDir, "hookfix.jsonl"), "hookfix", []string{
 		`{"type":"user","sessionId":"hookfix","timestamp":"` + old + `","message":{"role":"user","content":"gateway_timeout on the reconnect_loop keeps dropping heartbeats"}}`,
 	})
 	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	cwd := filepath.Join(t.TempDir(), "tmp", "beta")
-	if err := os.MkdirAll(cwd, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(cwd)
+	t.Setenv("CLAUDE_PROJECT_DIR", cwd)
 	in := strings.NewReader(`{"prompt":"seeing gateway_timeout in the reconnect_loop again"}`)
 	if err := runHookPrompt(index.DefaultDir(), in, &out); err != nil {
 		t.Fatal(err)
@@ -58,6 +55,16 @@ func TestHookPromptInjectsOnRelevantHit(t *testing.T) {
 	}
 }
 
+func encodedHookProject(t *testing.T, name string) (string, string) {
+	t.Helper()
+	cwd := filepath.Join(t.TempDir(), name)
+	if err := os.MkdirAll(cwd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	encoded := strings.ReplaceAll(filepath.ToSlash(cwd), "/", "-")
+	return filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), encoded), cwd
+}
+
 func TestHookPromptSilentPaths(t *testing.T) {
 	withStatsStores(t)
 	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
@@ -76,6 +83,56 @@ func TestHookPromptSilentPaths(t *testing.T) {
 		if out.Len() != 0 {
 			t.Fatalf("%s: expected silence, got %q", name, out.String())
 		}
+	}
+}
+
+func TestHookPromptUsesExactCanonicalProjectID(t *testing.T) {
+	withStatsStores(t)
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/acme/right.git"}} {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	batch := t.TempDir()
+	f, err := os.Create(filepath.Join(batch, "deja-sync-test.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := json.NewEncoder(f)
+	old := time.Now().Add(-48 * time.Hour)
+	for _, rec := range []index.SyncRecord{
+		{Harness: "codex", SessionID: "right", Project: "app", ProjectID: "git:github.com/acme/right", Role: "user", Text: "canonicalbeacon migrationglyph right memory", Time: old},
+		{Harness: "claude", SessionID: "wrong", Project: "app", ProjectID: "git:github.com/other/wrong", Role: "user", Text: "canonicalbeacon migrationglyph wrong memory", Time: old},
+		{Harness: "claude", SessionID: "legacy", Project: "app", Role: "user", Text: "canonicalbeacon migrationglyph legacy memory", Time: old},
+	} {
+		if err := enc.Encode(rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 30; i++ {
+		if err := enc.Encode(index.SyncRecord{Harness: "codex", SessionID: fmt.Sprintf("noise-%d", i), Project: "app", ProjectID: fmt.Sprintf("git:github.com/noise/%d", i), Role: "user", Text: fmt.Sprintf("unrelated archive %d", i), Time: old}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := index.Import(index.DefaultDir(), batch); err != nil {
+		t.Fatal(err)
+	}
+	ranked, matched, err := index.ProjectRelevantID(index.DefaultDir(), "git:github.com/acme/right", promptSearchTerms("canonicalbeacon migrationglyph again"), 8)
+	if err != nil || len(ranked) != 1 || len(matched) != 1 || matched[0] < 2 {
+		t.Fatalf("exact ranking = %#v %v, %v", ranked, matched, err)
+	}
+	t.Setenv("CLAUDE_PROJECT_DIR", repo)
+	var out bytes.Buffer
+	if err := runHookPrompt(index.DefaultDir(), strings.NewReader(`{"prompt":"canonicalbeacon migrationglyph again"}`), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "right memory") || strings.Contains(out.String(), "wrong memory") || strings.Contains(out.String(), "legacy memory") {
+		t.Fatalf("hook output = %q", out.String())
 	}
 }
 
@@ -146,19 +203,15 @@ func TestSSHSyncTipThresholdAndOnce(t *testing.T) {
 
 func TestHookPromptCitationAndDedupe(t *testing.T) {
 	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	projectDir, cwd := encodedHookProject(t, "beta")
 	old := time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "beta", "citefix.jsonl"), "citefix", []string{
+	writeClaudeFixture(t, filepath.Join(projectDir, "citefix.jsonl"), "citefix", []string{
 		`{"type":"user","sessionId":"citefix","timestamp":"` + old + `","message":{"role":"user","content":"the exporter_batch job drops rows at utc_midnight"}}`,
 	})
 	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	cwd := filepath.Join(t.TempDir(), "tmp", "beta")
-	if err := os.MkdirAll(cwd, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(cwd)
+	t.Setenv("CLAUDE_PROJECT_DIR", cwd)
 	in := `{"prompt":"exporter_batch dropping rows at utc_midnight again","session_id":"agent-1"}`
 	var out bytes.Buffer
 	if err := runHookPrompt(index.DefaultDir(), strings.NewReader(in), &out); err != nil {
@@ -254,24 +307,20 @@ func TestDejaVuTopicSkipsHarnessPlumbing(t *testing.T) {
 
 func TestHookPromptSkipsMarathonSessions(t *testing.T) {
 	hermeticEnv(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	projectDir, cwd := encodedHookProject(t, "hay")
 	old := time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
 	var lines []string
 	for i := 0; i < dejaVuMaxMessages+10; i++ {
 		lines = append(lines, `{"type":"user","sessionId":"hay","timestamp":"`+old+`","message":{"role":"user","content":"quetzalcoatl stampede msg `+fmt.Sprint(i)+`"}}`)
 	}
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-hay", "hay.jsonl"), "hay", lines)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-hay", "focus.jsonl"), "focus", []string{
+	writeClaudeFixture(t, filepath.Join(projectDir, "hay.jsonl"), "hay", lines)
+	writeClaudeFixture(t, filepath.Join(projectDir, "focus.jsonl"), "focus", []string{
 		`{"type":"user","sessionId":"focus","timestamp":"` + old + `","message":{"role":"user","content":"the quetzalcoatl stampede fix: jittered ttl"}}`,
 	})
 	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	cwd := filepath.Join(t.TempDir(), "tmp", "hay")
-	if err := os.MkdirAll(cwd, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(cwd)
+	t.Setenv("CLAUDE_PROJECT_DIR", cwd)
 	var out bytes.Buffer
 	in := strings.NewReader(`{"prompt":"quetzalcoatl stampede regression again","session_id":"s-new"}`)
 	if err := runHookPrompt(index.DefaultDir(), in, &out); err != nil {

@@ -743,6 +743,7 @@ func TestHookContextSyntheticFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", filepath.Join("tmp", "project"))
+	t.Setenv("DEJA_RECALL", search.RecallAggressive)
 	out, err := captureRun(t, "hook-context")
 	if err != nil {
 		t.Fatal(err)

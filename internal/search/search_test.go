@@ -562,6 +562,19 @@ func TestAutoRecallProvenanceDates(t *testing.T) {
 	}
 }
 
+func TestSafeRecallRequiresExactCanonicalProjectID(t *testing.T) {
+	now := time.Now()
+	sessions := []model.Session{
+		{ID: "right", Harness: "codex", Project: "app", ProjectID: "git:github.com/acme/right", Updated: now.Add(-time.Hour), Messages: []model.Message{{Role: "user", Text: "right project durable retry decision"}}},
+		{ID: "wrong", Harness: "claude", Project: "app", ProjectID: "git:github.com/other/wrong", Updated: now, Messages: []model.Message{{Role: "user", Text: "wrong project newer durable retry decision"}}},
+		{ID: "legacy", Harness: "claude", Project: "app", Updated: now, Messages: []model.Message{{Role: "user", Text: "legacy project durable retry decision"}}},
+	}
+	got := BuildAutoRecall(sessions, AutoRecallOptions{Mode: RecallSafe, ProjectID: "git:github.com/acme/right", Now: now})
+	if !strings.Contains(got.Text, "right project") || strings.Contains(got.Text, "wrong project") || strings.Contains(got.Text, "legacy project") {
+		t.Fatalf("safe recall = %q", got.Text)
+	}
+}
+
 func TestSnippetPrefersProseOverToolDump(t *testing.T) {
 	text := "netcat output noise needle\n1: package main\n2: func main() {}\nUser asked about needle migration strategy and we concluded use small batches."
 	hits, err := Run([]model.Session{{ID: "s", Harness: "claude", Project: "p", Updated: time.Now(), Messages: []model.Message{{Role: "assistant", Text: text}}}}, Options{Query: "needle"})

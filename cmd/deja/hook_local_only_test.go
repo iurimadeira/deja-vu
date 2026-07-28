@@ -56,6 +56,7 @@ func TestAutoRecallLocalOnly(t *testing.T) {
 		t.Fatalf("import n=%d err=%v", n, err)
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", "/tmp/isoproj")
+	t.Setenv("DEJA_RECALL", search.RecallAggressive)
 
 	digest := hookDigest(index.DefaultDir())
 	if !strings.Contains(digest, "imported:") {

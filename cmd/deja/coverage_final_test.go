@@ -213,6 +213,7 @@ func TestHookDigestHyphenatedProjectNameBranch(t *testing.T) {
 	tmp := hermeticEnv(t)
 	idx := filepath.Join(tmp, "index.db")
 	t.Setenv("DEJA_INDEX_DIR", idx)
+	t.Setenv("DEJA_RECALL", search.RecallAggressive)
 	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
 
 	// "my-project" decodes (via the dash heuristic) to "my/project", which

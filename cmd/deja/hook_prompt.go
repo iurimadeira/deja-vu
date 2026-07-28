@@ -11,6 +11,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/projectid"
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -53,7 +54,11 @@ func runHookPrompt(dir string, stdin io.Reader, stdout io.Writer) error {
 	// (IDF-weighted), rather than reconstructing an AND query — natural
 	// prompts are full of filler that poisons an AND. n=8 to leave room after
 	// excluding the current/too-fresh sessions.
-	ranked, matched, err := index.ProjectRelevant(dir, digest.ProjectNameCandidates(cwd), terms, 8)
+	identity, err := projectid.Resolve(cwd)
+	if err != nil || identity.ID == "" {
+		return nil
+	}
+	ranked, matched, err := index.ProjectRelevantID(dir, identity.ID, terms, 8)
 	if err != nil || len(ranked) == 0 {
 		return nil
 	}

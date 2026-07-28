@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/projectid"
 )
 
 // CodexHome is where the Codex CLI itself keeps state; CODEX_HOME relocates
@@ -81,6 +82,9 @@ func ParseCodexRolloutFromOffset(path string, offset int64) ([]model.Session, er
 			}
 			if cwd, _ := payload["cwd"].(string); cwd != "" {
 				s.Project = projectName(cwd)
+				if id, resolveErr := projectid.Resolve(cwd); resolveErr == nil {
+					s.ProjectID = id.ID
+				}
 			}
 			return
 		}

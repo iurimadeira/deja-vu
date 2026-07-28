@@ -10,7 +10,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 )
 
-const version = 11
+const version = 12
 const maxIndexedText = 64 * 1024
 
 // maxRecordSize bounds a single serialized record. A record is one message
@@ -70,9 +70,9 @@ type FileState struct {
 }
 
 type SessionMeta struct {
-	ID, Harness, Project, Path, Title string
-	Started, Updated                  time.Time
-	Ord                               uint32
+	ID, Harness, Project, ProjectID, Path, Title string
+	Started, Updated                             time.Time
+	Ord                                          uint32
 }
 
 type Manifest struct {

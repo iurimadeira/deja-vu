@@ -20,6 +20,7 @@ const (
 type AutoRecallOptions struct {
 	Mode         string
 	ProjectNames []string
+	ProjectID    string
 	Now          time.Time
 	// TaskScores ranks sessions by overlap with what the repo is touching
 	// right now (harness:ID → matched-file count). Sessions the task points
@@ -94,7 +95,7 @@ func BuildAutoRecall(ss []model.Session, o AutoRecallOptions) AutoRecallResult {
 	var b strings.Builder
 	var fingerprints []map[string]bool
 	for _, s := range candidates {
-		if mode == RecallSafe && !projectMatches(s.Project, o.ProjectNames) {
+		if mode == RecallSafe && ((o.ProjectID != "" && s.ProjectID != o.ProjectID) || (o.ProjectID == "" && !projectMatches(s.Project, o.ProjectNames))) {
 			continue
 		}
 		section := autoRecallSession(s, o.Now, true)

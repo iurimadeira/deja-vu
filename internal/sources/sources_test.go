@@ -211,6 +211,44 @@ func TestParseCodexHistory(t *testing.T) {
 	}
 }
 
+func TestClaudeAndCodexParsersShareCanonicalProjectID(t *testing.T) {
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "git@github.com:IuriMadeira/Same-Project.git"}} {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	want := "git:github.com/iurimadeira/same-project"
+
+	rollout := filepath.Join(t.TempDir(), "rollout-codex.jsonl")
+	cwd, _ := json.Marshal(repo)
+	lines := `{"type":"session_meta","timestamp":"2026-01-01T00:00:00Z","payload":{"session_id":"codex","cwd":` + string(cwd) + `}}` + "\n" +
+		`{"type":"message","timestamp":"2026-01-01T00:01:00Z","payload":{"role":"user","content":"codex"}}` + "\n"
+	if err := os.WriteFile(rollout, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	codex, err := ParseCodexRollout(rollout)
+	if err != nil || len(codex) != 1 || codex[0].ProjectID != want {
+		t.Fatalf("codex = %#v, %v", codex, err)
+	}
+
+	claudeRoot := t.TempDir()
+	claudeDir := filepath.Join(claudeRoot, strings.ReplaceAll(filepath.ToSlash(repo), "/", "-"))
+	if err := os.MkdirAll(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	claudeFile := filepath.Join(claudeDir, "claude.jsonl")
+	if err := os.WriteFile(claudeFile, []byte(`{"type":"user","sessionId":"claude","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"claude"}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	claude, err := ParseClaudeFile(claudeFile)
+	if err != nil || len(claude) != 1 || claude[0].ProjectID != want {
+		t.Fatalf("claude = %#v, %v", claude, err)
+	}
+}
+
 func TestParseFilesKeepsSortedPathOrder(t *testing.T) {
 	files := []string{"/tmp/c.jsonl", "/tmp/a.jsonl", "/tmp/b.jsonl"}
 	ss := parseFiles(files, func(p string) ([]model.Session, error) {

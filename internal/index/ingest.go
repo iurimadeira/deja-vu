@@ -245,6 +245,9 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 				if s.Project == "history" && old.Project != "" && old.Project != "history" {
 					s.Project = old.Project
 				}
+				if s.ProjectID == "" {
+					s.ProjectID = old.ProjectID
+				}
 				if s.Title == "" {
 					s.Title = old.Title
 				}
@@ -436,6 +439,9 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 				}
 				if s.Project == "history" && old.Project != "" && old.Project != "history" {
 					s.Project = old.Project
+				}
+				if s.ProjectID == "" {
+					s.ProjectID = old.ProjectID
 				}
 				if s.Title == "" {
 					s.Title = old.Title
@@ -632,7 +638,7 @@ func metaForSession(s model.Session) SessionMeta {
 	// composer name, the first user message — and are persisted in
 	// sessions.gob, so they need the same scrubbing as record text.
 	title, _ = redact.Text(title)
-	return SessionMeta{ID: s.ID, Harness: s.Harness, Project: s.Project, Path: s.Path, Title: title, Started: s.Started, Updated: s.Updated}
+	return SessionMeta{ID: s.ID, Harness: s.Harness, Project: s.Project, ProjectID: s.ProjectID, Path: s.Path, Title: title, Started: s.Started, Updated: s.Updated}
 }
 
 func metaWithOrd(meta SessionMeta, ord uint32) SessionMeta {
@@ -651,7 +657,7 @@ func nextSessionOrd(sessions map[string]SessionMeta) uint32 {
 }
 
 func sessionFromMeta(meta SessionMeta) model.Session {
-	return model.Session{ID: meta.ID, Harness: meta.Harness, Project: meta.Project, Path: meta.Path, Title: meta.Title, Started: meta.Started, Updated: meta.Updated}
+	return model.Session{ID: meta.ID, Harness: meta.Harness, Project: meta.Project, ProjectID: meta.ProjectID, Path: meta.Path, Title: meta.Title, Started: meta.Started, Updated: meta.Updated}
 }
 
 func sessionTitle(s model.Session) string {
@@ -1060,6 +1066,9 @@ func appendIncremental(dir, harness, scope string, old Manifest, files map[strin
 			}
 			if s.Project != "" && s.Project != "-" {
 				meta.Project = s.Project
+			}
+			if s.ProjectID != "" {
+				meta.ProjectID = s.ProjectID
 			}
 			if s.Path != "" {
 				meta.Path = s.Path
