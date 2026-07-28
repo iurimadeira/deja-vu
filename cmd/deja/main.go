@@ -818,6 +818,7 @@ Usage:
   deja sync ssh <host> [--pull] [--full]
   deja last [n] [--project name] [--harness name] [--since duration] [--role user|assistant|tool]
   deja sources
+  deja project-id --json -- <path>
   deja completion <bash|zsh|fish>
   deja forget --session <id-prefix> [--project <substring>] [--before <duration|date>] [--dry-run]
   deja forget --list | --unforget <id>

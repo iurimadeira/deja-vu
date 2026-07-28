@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/projectid"
 )
 
 type note struct {
-	TS      string `json:"ts"`
-	Project string `json:"project"`
-	Text    string `json:"text"`
+	TS        string `json:"ts"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	Text      string `json:"text"`
 	// Promoted-note fields. Session carries provenance (harness:id of the
 	// source transcript), State its lifecycle: accepted, rejected,
 	// superseded, stale. Corrections append a new entry; nothing rewrites.
@@ -91,7 +93,7 @@ func AppendNoteTagged(project, text string, tags []string, now time.Time) error 
 	if now.IsZero() {
 		now = time.Now()
 	}
-	return json.NewEncoder(f).Encode(note{TS: now.UTC().Format(time.RFC3339Nano), Project: project, Text: text, Tags: NormalizeTags(tags)})
+	return json.NewEncoder(f).Encode(note{TS: now.UTC().Format(time.RFC3339Nano), Project: project, ProjectID: currentProjectID(), Text: text, Tags: NormalizeTags(tags)})
 }
 
 func LoadNotes() []model.Session {
@@ -108,6 +110,7 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 	err := scanJSONLFromOffset(path, offset, func(m map[string]any) {
 		ts, _ := m["ts"].(string)
 		project, _ := m["project"].(string)
+		projectID, _ := m["project_id"].(string)
 		text, _ := m["text"].(string)
 		t, parseErr := time.Parse(time.RFC3339Nano, ts)
 		if parseErr != nil || strings.TrimSpace(project) == "" || strings.TrimSpace(text) == "" {
@@ -126,8 +129,10 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 			key := "promoted\x00" + src
 			s := byDay[key]
 			if s == nil {
-				s = &model.Session{ID: "deja-note-" + strings.ReplaceAll(src, ":", "-"), Harness: "deja", Project: project, Path: path}
+				s = &model.Session{ID: "deja-note-" + strings.ReplaceAll(src, ":", "-"), Harness: "deja", Project: project, ProjectID: projectID, Path: path}
 				byDay[key] = s
+			} else if s.ProjectID == "" {
+				s.ProjectID = projectID
 			}
 			if title == "" {
 				title = "promoted from " + src
@@ -145,8 +150,10 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		key := project + "\x00" + day
 		s := byDay[key]
 		if s == nil {
-			s = &model.Session{ID: "deja-" + day + "-" + project, Harness: "deja", Project: project, Path: path}
+			s = &model.Session{ID: "deja-" + day + "-" + project, Harness: "deja", Project: project, ProjectID: projectID, Path: path}
 			byDay[key] = s
+		} else if s.ProjectID == "" {
+			s.ProjectID = projectID
 		}
 		s.Touch(t)
 		if tagLine := renderNoteTags(m); tagLine != "" {
@@ -209,10 +216,22 @@ func AppendPromotedTagged(project, title, text, session, state string, tags []st
 		now = time.Now()
 	}
 	return json.NewEncoder(f).Encode(note{
-		TS: now.UTC().Format(time.RFC3339Nano), Project: project, Text: text,
+		TS: now.UTC().Format(time.RFC3339Nano), Project: project, ProjectID: currentProjectID(), Text: text,
 		Kind: "promoted", Session: session, State: state, Title: title,
 		Tags: NormalizeTags(tags),
 	})
+}
+
+func currentProjectID() string {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	id, err := projectid.Resolve(cwd)
+	if err != nil {
+		return ""
+	}
+	return id.ID
 }
 
 // renderNoteTags folds the tags array into "#tag" tokens appended to the

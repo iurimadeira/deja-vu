@@ -3,12 +3,42 @@ package sources
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestNotesCarryCanonicalProjectID(t *testing.T) {
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/acme/app.git"}} {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	t.Chdir(repo)
+	path := filepath.Join(t.TempDir(), "notes.jsonl")
+	t.Setenv("DEJA_NOTES_FILE", path)
+	now := time.Now()
+	if err := AppendNote("app", "plain durable memory", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendPromoted("app", "decision", "promoted durable memory", "codex:s1", "accepted", now); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := ParseNotesFile(path)
+	if err != nil || len(ss) != 2 {
+		t.Fatalf("notes = %#v, %v", ss, err)
+	}
+	for _, s := range ss {
+		if s.ProjectID != "git:github.com/acme/app" {
+			t.Fatalf("ProjectID = %q in %#v", s.ProjectID, s)
+		}
+	}
+}
 
 func TestNotesPathAndAppendParse(t *testing.T) {
 	home := t.TempDir()

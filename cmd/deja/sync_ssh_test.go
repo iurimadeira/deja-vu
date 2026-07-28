@@ -65,6 +65,9 @@ func TestSyncSSHPullFullAndScpFailure(t *testing.T) {
 	if !strings.Contains(exportCmd, "sync export --full") {
 		t.Fatalf("export command = %q", exportCmd)
 	}
+	if !strings.Contains(exportCmd, "command -v ai-account-router") || !strings.Contains(exportCmd, "ai-account-router deja") {
+		t.Fatalf("export bypasses account router: %q", exportCmd)
+	}
 	if !cleanup {
 		t.Fatal("expected remote cleanup after scp failure")
 	}
@@ -96,6 +99,9 @@ func TestSyncSSHPush(t *testing.T) {
 	}
 	if !strings.Contains(calls[2][2], "sync import") || !strings.Contains(calls[2][2], "/tmp/remote-batch") {
 		t.Fatalf("bad remote import call: %v", calls[2])
+	}
+	if !strings.Contains(calls[2][2], "command -v ai-account-router") || !strings.Contains(calls[2][2], "ai-account-router deja") {
+		t.Fatalf("remote import bypasses account router: %v", calls[2])
 	}
 }
 

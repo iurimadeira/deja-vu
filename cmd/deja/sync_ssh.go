@@ -17,6 +17,8 @@ var sshRunner = func(name string, args ...string) (string, error) {
 	return string(out), err
 }
 
+const remoteDeja = `deja_cmd() { if command -v ai-account-router >/dev/null 2>&1; then ai-account-router deja "$@"; else d=$(command -v deja || echo "$HOME/.local/bin/deja"); "$d" "$@"; fi; }; `
+
 func runSyncSSH(dir string, args []string) error {
 	host := ""
 	pull, full := false, false
@@ -86,7 +88,7 @@ func syncSSHPush(dir, host string, full bool) error {
 	if out, err := sshRunner("scp", scpArgs...); err != nil {
 		return fmt.Errorf("scp: %v: %s", err, strings.TrimSpace(out))
 	}
-	remote := fmt.Sprintf(`d=$(command -v deja || echo "$HOME/.local/bin/deja"); "$d" sync import %s; rc=$?; rm -rf %s; exit $rc`,
+	remote := fmt.Sprintf(remoteDeja+`deja_cmd sync import %s; rc=$?; rm -rf %s; exit $rc`,
 		shellQuote(rtmp), shellQuote(rtmp))
 	out, err := sshRunner("ssh", host, "sh -lc "+shellQuote(remote))
 	out = strings.TrimSpace(out)
@@ -111,7 +113,7 @@ func syncSSHPull(dir, host string, full bool) error {
 	if full {
 		exportCmd += " --full"
 	}
-	remote := fmt.Sprintf(`d=$(command -v deja || echo "$HOME/.local/bin/deja"); "$d" %s %s`, exportCmd, shellQuote(rtmp))
+	remote := fmt.Sprintf(remoteDeja+`deja_cmd %s %s`, exportCmd, shellQuote(rtmp))
 	out, err := sshRunner("ssh", host, "sh -lc "+shellQuote(remote))
 	out = strings.TrimSpace(out)
 	if err != nil {
