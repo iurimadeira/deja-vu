@@ -89,3 +89,27 @@ func TestNormalizeRemote(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveMapsForeignWorkspacePathsToLocalMainCheckout(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	repo := filepath.Join(home, "workspace", "app")
+	if err := os.MkdirAll(repo, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "init", "-q")
+	git(t, repo, "remote", "add", "origin", "https://github.com/acme/app.git")
+
+	for _, foreign := range []string{
+		"/Users/other/workspace/app/subdir",
+		"/Users/other/workspace/.worktrees/app/change",
+	} {
+		got, err := Resolve(foreign)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.ID != "git:github.com/acme/app" {
+			t.Fatalf("Resolve(%q) = %+v", foreign, got)
+		}
+	}
+}

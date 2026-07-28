@@ -9,8 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
+
+var identities sync.Map
 
 type Identity struct {
 	ID     string `json:"id"`
@@ -27,23 +30,32 @@ func Resolve(path string) (Identity, error) {
 		return Identity{}, err
 	}
 	abs = filepath.Clean(abs)
+	cacheKey := abs
+	if cached, ok := identities.Load(cacheKey); ok {
+		return cached.(Identity), nil
+	}
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = real
 	}
-	abs = localWorktree(abs)
+	abs = localWorkspace(abs)
 	root := strings.TrimSpace(gitOutput(abs, "rev-parse", "--show-toplevel"))
 	labelPath := abs
 	if root != "" {
 		labelPath = root
 		if remote, ok := normalizeRemote(gitOutput(abs, "config", "--get", "remote.origin.url")); ok {
-			return Identity{ID: "git:" + remote, Label: filepath.Base(remote), Source: "origin"}, nil
+			return remember(cacheKey, Identity{ID: "git:" + remote, Label: filepath.Base(remote), Source: "origin"}), nil
 		}
 		if oid := strings.TrimSpace(gitOutput(abs, "rev-list", "--max-parents=0", "HEAD")); oid != "" {
-			return Identity{ID: "git-root:" + oid, Label: filepath.Base(root), Source: "root"}, nil
+			return remember(cacheKey, Identity{ID: "git-root:" + oid, Label: filepath.Base(root), Source: "root"}), nil
 		}
 	}
 	h := sha256.Sum256([]byte(abs))
-	return Identity{ID: fmt.Sprintf("path:%x", h), Label: filepath.Base(labelPath), Source: "path"}, nil
+	return remember(cacheKey, Identity{ID: fmt.Sprintf("path:%x", h), Label: filepath.Base(labelPath), Source: "path"}), nil
+}
+
+func remember(key string, identity Identity) Identity {
+	identities.Store(key, identity)
+	return identity
 }
 
 func Token(token, label string) Identity {
@@ -101,16 +113,21 @@ func normalizedHostPath(host, path string) (string, bool) {
 	return host + "/" + path, true
 }
 
-func localWorktree(path string) string {
+func localWorkspace(path string) string {
 	slash := filepath.ToSlash(path)
-	const marker = "/workspace/.worktrees/"
-	i := strings.Index(slash, marker)
-	if i < 0 {
+	const worktreeMarker = "/workspace/.worktrees/"
+	const workspaceMarker = "/workspace/"
+	rest := ""
+	if i := strings.Index(slash, worktreeMarker); i >= 0 {
+		rest = slash[i+len(worktreeMarker):]
+	} else if i := strings.Index(slash, workspaceMarker); i >= 0 {
+		rest = slash[i+len(workspaceMarker):]
+	}
+	if rest == "" {
 		return path
 	}
-	rest := slash[i+len(marker):]
 	repo, _, _ := strings.Cut(rest, "/")
-	if repo == "" {
+	if repo == "" || repo == ".worktrees" {
 		return path
 	}
 	home, err := os.UserHomeDir()
