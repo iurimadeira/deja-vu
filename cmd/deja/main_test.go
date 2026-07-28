@@ -96,6 +96,29 @@ func TestRunDispatcherSyntheticFixtures(t *testing.T) {
 	}
 }
 
+func TestProjectIDCommandJSON(t *testing.T) {
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/IuriMadeira/Deja-Vu.git"}} {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	out, err := captureRun(t, "project-id", "--json", "--", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		ID, Label, Source string
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("JSON %q: %v", out, err)
+	}
+	if got.ID != "git:github.com/iurimadeira/deja-vu" || got.Label != "deja-vu" || got.Source != "origin" {
+		t.Fatalf("project-id = %+v", got)
+	}
+}
+
 func TestCompletionScripts(t *testing.T) {
 	cases := []struct {
 		shell string

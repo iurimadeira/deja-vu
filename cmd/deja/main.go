@@ -84,6 +84,7 @@ var commands = map[string]command{
 	"-version":        cmdVersion,
 	"sources":         func(dir string, _ []string) error { printSources(dir); return nil },
 	"completion":      func(_ string, rest []string) error { return runCompletion(rest) },
+	"project-id":      cmdProjectID,
 	"doctor":          func(dir string, rest []string) error { return runDoctor(os.Stdout, rest, doctorLookup, dir) },
 	"warmup":          cmdWarmup,
 	"index":           cmdIndex,
