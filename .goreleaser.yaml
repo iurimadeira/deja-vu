@@ -11,7 +11,6 @@ builds:
     goos:
       - darwin
       - linux
-      - windows
     goarch:
       - amd64
       - arm64
@@ -27,30 +26,12 @@ archives:
     name_template: >-
       {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
     formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
     files:
       - LICENSE
       - README.md
 
 checksum:
   name_template: checksums.txt
-
-sboms:
-  - id: archives
-    artifacts: archive
-    documents:
-      - "${artifact}.spdx.json"
-
-# Keyless cosign signature over the checksum file; the .sig and .pem land in
-# the release assets so consumers (and scorecards) can verify without keys.
-signs:
-  - cmd: cosign
-    signature: "${artifact}.sig"
-    certificate: "${artifact}.pem"
-    args: ["sign-blob", "--yes", "--output-signature", "${signature}", "--output-certificate", "${certificate}", "${artifact}"]
-    artifacts: checksum
 
 snapshot:
   version_template: "{{ incpatch .Version }}-next"
@@ -79,27 +60,7 @@ changelog:
 
 release:
   header: |
-    ## Install
+    ## Personal fork release
 
-    ```sh
-    curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
-    go install github.com/vshulcz/deja-vu/cmd/deja@{{ .Tag }}
-    brew install vshulcz/tap/deja-vu
-    ```
-
-# The tap repository (github.com/vshulcz/homebrew-tap) must exist before tagged releases run.
-brews:
-  - name: deja-vu
-    # Publishing the formula needs a PAT with access to vshulcz/homebrew-tap
-    # (workflow GITHUB_TOKEN is repo-scoped). Flip to false at public launch
-    # after adding the TAP_GITHUB_TOKEN secret and token: ... here.
-    repository:
-      owner: vshulcz
-      name: homebrew-tap
-      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
-    directory: Formula
-    homepage: https://github.com/vshulcz/deja-vu
-    description: Persistent memory for your coding agents
-    license: MIT
-
-# nfpms intentionally omitted for now; add .deb/.rpm packaging when distro packages are needed.
+    Native Linux/macOS archives for the canonical-project identity fork:
+    https://github.com/iurimadeira/deja-vu
