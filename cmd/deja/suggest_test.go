@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
 )
@@ -16,7 +17,7 @@ func TestSuggestFirstQueryPicksDistinctiveRecentPhrase(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	now := "2026-07-20T10:00:00Z"
+	now := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	mk := func(id, text string) string {
 		return `{"type":"user","sessionId":"` + id + `","cwd":"/w/a","timestamp":"` + now + `","message":{"role":"user","content":"` + text + `"}}` + "\n"
 	}

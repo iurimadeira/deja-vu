@@ -1,8 +1,13 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,99 +40,96 @@ func setupLocalIndex(t *testing.T) string {
 	return tmp
 }
 
-func TestSyncSSHPullFullAndScpFailure(t *testing.T) {
+func pulledArchive(t *testing.T) []byte {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "deja-sync-remote-1.jsonl")
+	rec, err := json.Marshal(index.SyncRecord{Harness: "claude", SessionID: "remote-ssh", Project: "otherbox", Role: "user", Text: "pullneedle from remote", Time: time.Date(2026, 1, 3, 4, 5, 6, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(rec, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := writeTarGz(&b, []string{path}); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestSyncSSHPullFullAndTransferFailure(t *testing.T) {
 	setupLocalIndex(t)
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	var exportCmd string
-	var cleanup bool
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote-out", nil
-		}
-		if name == "ssh" && strings.Contains(args[1], "sync export") {
-			exportCmd = args[1]
-			return "deja: exported 1 records", nil
-		}
-		if name == "ssh" && strings.Contains(args[1], "rm -rf") {
-			cleanup = true
-			return "", nil
-		}
-		if name == "scp" {
-			return "permission denied", errors.New("exit status 1")
-		}
-		return "", nil
+	var script string
+	sshRunner = func(_ context.Context, _, s string, _ io.Reader, stdout io.Writer) (string, error) {
+		script = s
+		archive := pulledArchive(t)
+		_, _ = stdout.Write(archive[:len(archive)/2])
+		return "deja: exported 1 records\nclient_loop: send disconnect: Broken pipe", errors.New("exit status 255")
 	}
 	err := runSyncSSH(index.DefaultDir(), []string{"minihost", "--pull", "--full"})
-	if err == nil || !strings.Contains(err.Error(), "scp: exit status 1: permission denied") {
+	if err == nil || !strings.Contains(err.Error(), "exit status 255") || !strings.Contains(err.Error(), "deja sync ssh minihost --pull --full") {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(exportCmd, "sync export --full") {
-		t.Fatalf("export command = %q", exportCmd)
+	if !strings.Contains(script, "sync export --full") {
+		t.Fatalf("export script = %q", script)
 	}
-	if !strings.Contains(exportCmd, "command -v ai-account-router") || !strings.Contains(exportCmd, "ai-account-router deja") {
-		t.Fatalf("export bypasses account router: %q", exportCmd)
-	}
-	if !cleanup {
-		t.Fatal("expected remote cleanup after scp failure")
+	if !strings.Contains(script, "command -v ai-account-router") || !strings.Contains(script, "ai-account-router deja") {
+		t.Fatalf("export bypasses account router: %q", script)
 	}
 }
 
 func TestSyncSSHPush(t *testing.T) {
 	setupLocalIndex(t)
-	var calls [][]string
+	var calls int
+	var script string
+	got := t.TempDir()
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	sshRunner = func(name string, args ...string) (string, error) {
-		calls = append(calls, append([]string{name}, args...))
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote-batch\n", nil
-		}
-		if name == "ssh" {
-			return "deja: imported 1 records", nil
-		}
-		return "", nil
+	sshRunner = func(_ context.Context, _, s string, stdin io.Reader, _ io.Writer) (string, error) {
+		calls++
+		script = s
+		return "deja: imported 1 records", untarJSONL(stdin, got)
 	}
 	if err := runSyncSSH(index.DefaultDir(), []string{"minihost"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 3 {
-		t.Fatalf("calls = %d, want mktemp+scp+import: %v", len(calls), calls)
+	if calls != 1 {
+		t.Fatalf("calls = %d, want one ssh run", calls)
 	}
-	if calls[1][0] != "scp" || !strings.HasSuffix(calls[1][len(calls[1])-1], ":/tmp/remote-batch/") {
-		t.Fatalf("bad scp call: %v", calls[1])
+	if !strings.Contains(script, "sync import") {
+		t.Fatalf("bad remote import script: %q", script)
 	}
-	if !strings.Contains(calls[2][2], "sync import") || !strings.Contains(calls[2][2], "/tmp/remote-batch") {
-		t.Fatalf("bad remote import call: %v", calls[2])
+	if !strings.Contains(script, "command -v ai-account-router") || !strings.Contains(script, "ai-account-router deja") {
+		t.Fatalf("remote import bypasses account router: %q", script)
 	}
-	if !strings.Contains(calls[2][2], "command -v ai-account-router") || !strings.Contains(calls[2][2], "ai-account-router deja") {
-		t.Fatalf("remote import bypasses account router: %v", calls[2])
+	batches, err := filepath.Glob(filepath.Join(got, "*.jsonl"))
+	if err != nil || len(batches) == 0 {
+		t.Fatalf("no batches streamed: %v %v", batches, err)
+	}
+	data, err := os.ReadFile(batches[0])
+	if err != nil || !strings.Contains(string(data), "sshneedle") {
+		t.Fatalf("streamed batch = %q, err = %v", data, err)
 	}
 }
 
 func TestSyncSSHPushNothingNew(t *testing.T) {
 	setupLocalIndex(t)
-	var calls int
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	sshRunner = func(name string, args ...string) (string, error) {
-		calls++
-		return "/tmp/x", nil
-	}
-	// First push exports the one record; run it with a runner that accepts it.
-	full := sshRunner
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote-batch", nil
-		}
-		return "deja: imported 1 records", nil
+	sshRunner = func(_ context.Context, _, _ string, stdin io.Reader, _ io.Writer) (string, error) {
+		_, err := io.Copy(io.Discard, stdin)
+		return "deja: imported 1 records", err
 	}
 	if err := runSyncSSH(index.DefaultDir(), []string{"minihost"}); err != nil {
 		t.Fatal(err)
 	}
-	// Second push has nothing new: no ssh/scp calls at all.
-	sshRunner = full
-	calls = 0
+	var calls int
+	sshRunner = func(context.Context, string, string, io.Reader, io.Writer) (string, error) {
+		calls++
+		return "", nil
+	}
 	if err := runSyncSSH(index.DefaultDir(), []string{"minihost"}); err != nil {
 		t.Fatal(err)
 	}
@@ -138,27 +140,11 @@ func TestSyncSSHPushNothingNew(t *testing.T) {
 
 func TestSyncSSHPull(t *testing.T) {
 	setupLocalIndex(t)
-	base := time.Date(2026, 1, 3, 4, 5, 6, 0, time.UTC)
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote-out", nil
-		}
-		if name == "ssh" && strings.Contains(args[1], "sync export") {
-			return "deja: exported 1 records", nil
-		}
-		if name == "scp" {
-			dest := strings.TrimSuffix(args[len(args)-1], "/")
-			f, err := os.Create(filepath.Join(dest, "deja-sync-remote-1.jsonl"))
-			if err != nil {
-				return "", err
-			}
-			enc := json.NewEncoder(f)
-			_ = enc.Encode(index.SyncRecord{Harness: "claude", SessionID: "remote-ssh", Project: "otherbox", Role: "user", Text: "pullneedle from remote", Time: base})
-			return "", f.Close()
-		}
-		return "", nil
+	sshRunner = func(_ context.Context, _, _ string, _ io.Reader, stdout io.Writer) (string, error) {
+		_, err := stdout.Write(pulledArchive(t))
+		return "deja: exported 1 records", err
 	}
 	if err := runSyncSSH(index.DefaultDir(), []string{"minihost", "--pull"}); err != nil {
 		t.Fatal(err)
@@ -169,6 +155,62 @@ func TestSyncSSHPull(t *testing.T) {
 	}
 	if len(ss) != 1 || !strings.HasPrefix(ss[0].Project, "imported:") {
 		t.Fatalf("pulled session not searchable: %#v", ss)
+	}
+}
+
+func TestUntarJSONLKeepsOnlyRegularJSONLFiles(t *testing.T) {
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	tw := tar.NewWriter(zw)
+	for _, h := range []tar.Header{
+		{Typeflag: tar.TypeReg, Name: "../escape.jsonl", Size: 1},
+		{Typeflag: tar.TypeReg, Name: "nested/dir/ok.jsonl", Size: 1},
+		{Typeflag: tar.TypeReg, Name: "notes.txt", Size: 1},
+		{Typeflag: tar.TypeSymlink, Name: "link.jsonl", Linkname: "/etc/passwd"},
+		{Typeflag: tar.TypeDir, Name: "sub.jsonl/"},
+	} {
+		h.Mode = 0o644
+		if err := tw.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Size > 0 {
+			if _, err := tw.Write([]byte("x")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// bsdtar pads its last block with zeros after the gzip trailer.
+	b.Write(make([]byte, 1024))
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "in")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := untarJSONL(&b, dir); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(parent); err != nil || len(entries) != 1 {
+		t.Fatalf("wrote outside the target dir: %v %v", entries, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			t.Fatalf("%s is not a regular file", e.Name())
+		}
+		got = append(got, e.Name())
+	}
+	if strings.Join(got, " ") != "escape.jsonl ok.jsonl" {
+		t.Fatalf("extracted %v, want only the regular .jsonl entries under their base names", got)
 	}
 }
 

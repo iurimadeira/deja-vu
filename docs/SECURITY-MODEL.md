@@ -53,9 +53,12 @@ of these commands is run:
 - `deja update` connects to GitHub over HTTPS to read release metadata and
   download the selected archive and `checksums.txt`. It verifies the archive's
   SHA-256 checksum before replacing the binary.
-- `deja sync ssh <host>` runs the system `ssh` and `scp` clients against the
-  host supplied by the user. The remote peer receives redacted JSONL sync
-  batches and imports them into its own index. `--pull` reverses that flow.
+- `deja sync ssh <host>` runs the system `ssh` client against the host
+  supplied by the user, one session per run. The remote peer receives redacted
+  JSONL sync batches as a gzip tar stream and imports them into its own index.
+  `--pull` reverses that flow. On pull, deja writes only regular `*.jsonl`
+  entries, under their base names, into a private temp dir and skips every
+  other entry.
 - `deja doctor` makes one HTTPS GET to the GitHub releases API to compare the
   installed version with the latest; `--offline` (or `DEJA_OFFLINE=1`) skips
   it. No session data is sent.

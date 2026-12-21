@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -420,21 +421,7 @@ func TestSyncSSHErrorBranches(t *testing.T) {
 	setupLocalIndex(t)
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	sshRunner = func(name string, args ...string) (string, error) { return "", os.ErrPermission }
-	if err := runSyncSSH(index.DefaultDir(), []string{"host", "--pull"}); err == nil || !strings.Contains(err.Error(), "ssh host") {
-		t.Fatalf("pull mktemp err=%v", err)
-	}
-	if _, err := sshCapture("host", "cmd"); err == nil || !strings.Contains(err.Error(), "permission") {
-		t.Fatalf("sshCapture err=%v", err)
-	}
-	sshRunner = func(name string, args ...string) (string, error) { return "/tmp/bad'quote", nil }
-	if _, err := sshCapture("host", "cmd"); err == nil || !strings.Contains(err.Error(), "unexpected output") {
-		t.Fatalf("sshCapture quote err=%v", err)
-	}
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote", nil
-		}
+	sshRunner = func(context.Context, string, string, io.Reader, io.Writer) (string, error) {
 		return "boom", os.ErrPermission
 	}
 	if err := runSyncSSH(index.DefaultDir(), []string{"host", "--pull"}); err == nil || !strings.Contains(err.Error(), "remote export") {
@@ -639,7 +626,7 @@ func TestMoreErrorBranches(t *testing.T) {
 	}
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	sshRunner = func(name string, args ...string) (string, error) { return "", nil }
+	sshRunner = func(context.Context, string, string, io.Reader, io.Writer) (string, error) { return "", nil }
 	_ = runSyncSSH(index.DefaultDir(), []string{"host", "--pull"})
 }
 
@@ -647,25 +634,8 @@ func TestSyncSSHPushMoreErrorBranches(t *testing.T) {
 	setupLocalIndex(t)
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "", errors.New("mktemp failed")
-		}
-		return "", nil
-	}
-	if err := runSyncSSH(index.DefaultDir(), []string{"host"}); err == nil || !strings.Contains(err.Error(), "mktemp failed") {
-		t.Fatalf("push mktemp err=%v", err)
-	}
-	// Mark exported so a new fixture is available for the remote-import branch.
-	setupLocalIndex(t)
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote", nil
-		}
-		if name == "ssh" {
-			return "remote boom", errors.New("bad import")
-		}
-		return "", nil
+	sshRunner = func(context.Context, string, string, io.Reader, io.Writer) (string, error) {
+		return "remote boom", errors.New("bad import")
 	}
 	if err := runSyncSSH(index.DefaultDir(), []string{"host"}); err == nil || !strings.Contains(err.Error(), "remote import") {
 		t.Fatalf("push remote import err=%v", err)
@@ -825,24 +795,11 @@ func TestSyncSSHAdditionalBranches(t *testing.T) {
 	setupLocalIndex(t)
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	var cleaned bool
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote-zero", nil
-		}
-		if name == "ssh" && strings.Contains(args[1], "sync export") {
-			return "deja: exported 0 records", nil
-		}
-		if name == "ssh" && strings.Contains(args[1], "rm -rf") {
-			cleaned = true
-		}
-		return "", nil
+	sshRunner = func(_ context.Context, _, _ string, _ io.Reader, stdout io.Writer) (string, error) {
+		return "deja: exported 0 records", writeTarGz(stdout, nil)
 	}
 	if err := runSyncSSH(index.DefaultDir(), []string{"host", "--pull"}); err != nil {
 		t.Fatal(err)
-	}
-	if !cleaned {
-		t.Fatal("expected cleanup on empty pull")
 	}
 	if err := index.EnsureForSearch(index.DefaultDir(), search.Options{All: true}, false, io.Discard); err != nil {
 		t.Fatal(err)
@@ -850,17 +807,12 @@ func TestSyncSSHAdditionalBranches(t *testing.T) {
 	if _, err := exportBatches(index.DefaultDir(), t.TempDir(), true); err != nil {
 		t.Fatal(err)
 	}
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote", nil
-		}
-		if name == "scp" {
-			return "denied", errors.New("boom")
-		}
-		return "", nil
+	sshRunner = func(_ context.Context, _, _ string, _ io.Reader, stdout io.Writer) (string, error) {
+		_, _ = stdout.Write([]byte("not a gzip stream"))
+		return "deja: exported 1 records", nil
 	}
-	if err := runSyncSSH(index.DefaultDir(), []string{"host", "--full"}); err == nil || !strings.Contains(err.Error(), "scp") {
-		t.Fatalf("push scp err=%v", err)
+	if err := runSyncSSH(index.DefaultDir(), []string{"host", "--pull"}); err == nil || !strings.Contains(err.Error(), "deja sync ssh host --pull --full") {
+		t.Fatalf("pull corrupt stream err=%v", err)
 	}
 }
 

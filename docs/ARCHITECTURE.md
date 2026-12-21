@@ -78,7 +78,7 @@ The export watermark is per source path (falling back to session key for synthet
 
 `deja sync import <dir>` reads all `*.jsonl` batches, appends records to the local index, updates touched token buckets, and writes imported session metadata with the original harness and an `imported:` project prefix. Imported IDs are namespaced (`imported-<hash>`) so they do not clobber local sessions from the same harness. The manifest stores dedupe keys of `harness:session_id:time`, making re-import idempotent. Imported records live only in the index, so full rebuilds replay them from the old `records.bin` before regenerating from sources, and exports skip them to avoid echoing history back to its origin.
 
-`deja sync ssh <host>` wraps the same export/import in one command: export to a temp dir, scp the batches, run the remote import (system ssh/scp, remote binary from PATH or `~/.local/bin/deja`).
+`deja sync ssh <host>` wraps the same export/import in one ssh session (system ssh, remote binary from PATH or `~/.local/bin/deja`). The remote shell creates its temp dir with `mktemp -d` and removes it in an `EXIT` trap, so cleanup does not depend on the client. Push exports locally and streams the batches as a gzip tar into the remote `tar -x`, then runs the remote import. `--pull` runs the remote export and streams the batches back the same way. Locally, SIGINT and SIGTERM stop ssh and remove the local temp dir before deja exits.
 
 ## Incremental algorithm
 
