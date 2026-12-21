@@ -14,9 +14,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/search"
 )
 
-// fakeRemote puts fake ssh and scp clients first on PATH. They run the
-// remote command locally in a clean environment. Its TMPDIR, its HOME, and
-// its PATH with a fake deja all live inside the test.
 type fakeRemote struct {
 	root, bin, tmp, localTmp, received string
 }
@@ -54,17 +51,7 @@ func newFakeRemote(t *testing.T) fakeRemote {
 shift
 exec env -i HOME=%s TMPDIR=%s PATH=%s:/usr/bin:/bin sh -c "$*"
 `, q(home), q(r.tmp), q(r.bin)), 0o755)
-	writeFile(t, filepath.Join(localBin, "scp"), fmt.Sprintf(`#!/bin/sh
-if [ -e %s/fail-transfer ]; then echo "lost connection" >&2; exit 1; fi
-src= dest=
-for a in "$@"; do
-	[ "$a" = -q ] && continue
-	src="$src $dest"
-	dest=${a#fakehost:}
-done
-exec cp $src "$dest"
-`, q(root)), 0o755)
-	// A login shell may reorder PATH, as macOS path_helper does. Put the fakes first again.
+	// A login shell may reorder PATH, as macOS path_helper does.
 	writeFile(t, filepath.Join(home, ".profile"), fmt.Sprintf("PATH=%s:$PATH; export PATH\n", q(r.bin)), 0o644)
 	writeFile(t, filepath.Join(r.bin, "deja"), fmt.Sprintf(`#!/bin/sh
 case "$1 $2" in

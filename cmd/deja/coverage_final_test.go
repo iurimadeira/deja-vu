@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -163,16 +164,6 @@ func TestRunSyncImportHardError(t *testing.T) {
 	}
 }
 
-func TestDefaultSSHRunnerExecutesLocalCommand(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("relies on a POSIX echo binary")
-	}
-	out, err := sshRunner("echo", "hello-from-default-runner")
-	if err != nil || !strings.Contains(out, "hello-from-default-runner") {
-		t.Fatalf("default sshRunner out=%q err=%v", out, err)
-	}
-}
-
 func TestSyncSSHPushMkdirTempFailure(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("TMPDIR override does not block CreateTemp the same way on windows")
@@ -191,13 +182,8 @@ func TestSyncSSHPullMkdirTempFailure(t *testing.T) {
 	}
 	old := sshRunner
 	defer func() { sshRunner = old }()
-	sshRunner = func(name string, args ...string) (string, error) {
-		if name == "ssh" && args[1] == "mktemp -d" {
-			return "/tmp/remote", nil
-		}
-		if name == "ssh" {
-			return "deja: exported 3 records", nil
-		}
+	sshRunner = func(context.Context, string, string, io.Reader, io.Writer) (string, error) {
+		t.Error("ssh ran although the local temp dir could not be created")
 		return "", nil
 	}
 	badTmp := filepath.Join(t.TempDir(), "does-not-exist")

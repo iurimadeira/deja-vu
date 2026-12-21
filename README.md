@@ -195,7 +195,7 @@ deja sync ssh mini          # push new records to mini and import them there
 deja sync ssh mini --pull   # fetch mini's new records into this machine
 ```
 
-`ssh` mode uses your system ssh/scp and the `deja` binary on the remote (looked up on PATH, falling back to `~/.local/bin/deja`).
+`ssh` mode uses your system ssh and the `deja` binary on the remote (looked up on PATH, falling back to `~/.local/bin/deja`). Each run is one ssh session that streams the batches as a gzip tar, so the remote also needs `sh`, `mktemp`, and `tar`. Both machines remove their temp dir when a run fails or is stopped with Ctrl-C.
 
 Batches are plain JSONL, redacted on the way out. Import is idempotent, so keep the folder as an append-only log and run both commands from cron if you like. Records never echo back to their origin. `--full` re-exports everything regardless of watermarks — useful when adding a machine after old batches are gone. Synced sessions show up under `imported:<project>` in search, `recall`, and session-start auto-recall.
 
