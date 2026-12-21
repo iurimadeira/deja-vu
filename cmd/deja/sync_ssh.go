@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,12 +22,16 @@ import (
 )
 
 var sshRunner = func(ctx context.Context, host, script string, stdin io.Reader, stdout io.Writer) (stderr string, err error) {
-	cmd := exec.CommandContext(ctx, "ssh", host, "sh -lc "+shellQuote(script))
+	cmd := exec.CommandContext(ctx, "ssh", "-T", host, "sh -c "+shellQuote(remoteShell)+" "+shellQuote(script))
 	var errBuf bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &errBuf
 	err = cmd.Run()
 	return strings.TrimSpace(errBuf.String()), err
 }
+
+// The login profile runs away from the data stream, which the script reads
+// on fd 4 and writes on fd 3.
+const remoteShell = `exec 3>&1 4<&0 >&2 </dev/null; exec sh -lc "$0"`
 
 const remoteDeja = `deja_cmd() { if command -v ai-account-router >/dev/null 2>&1; then ai-account-router deja "$@"; else d=$(command -v deja || echo "$HOME/.local/bin/deja"); "$d" "$@"; fi; }; `
 
@@ -96,7 +101,7 @@ func syncSSHPush(dir, host string, full bool) error {
 		_ = pw.CloseWithError(writeTarGz(pw, batches))
 		close(sent)
 	}()
-	out, err := sshRunner(ctx, host, remoteDeja+remoteTmp+`tar -xzf - -C "$deja_tmp" || exit 1; deja_cmd sync import "$deja_tmp" >&2`, pr, nil)
+	out, err := sshRunner(ctx, host, remoteDeja+remoteTmp+`tar -xzf - -C "$deja_tmp" <&4 || exit 1; deja_cmd sync import "$deja_tmp"`, pr, nil)
 	_ = pr.Close()
 	<-sent
 	if err != nil {
@@ -134,7 +139,7 @@ func syncSSHPull(dir, host string, full bool) error {
 		_ = pr.CloseWithError(err)
 		received <- err
 	}()
-	out, err := sshRunner(ctx, host, remoteDeja+remoteTmp+`deja_cmd `+exportCmd+` "$deja_tmp" >&2 || exit 1; COPYFILE_DISABLE=1 tar -czf - -C "$deja_tmp" .`, nil, pw)
+	out, err := sshRunner(ctx, host, remoteDeja+remoteTmp+`deja_cmd `+exportCmd+` "$deja_tmp" || exit 1; COPYFILE_DISABLE=1 tar -czf - -C "$deja_tmp" . >&3`, nil, pw)
 	_ = pw.Close()
 	recvErr := <-received
 	cutShort := errors.Is(recvErr, io.EOF) || errors.Is(recvErr, io.ErrUnexpectedEOF)
@@ -167,18 +172,27 @@ func removeOnSignal(dir string) (context.Context, func()) {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	done := make(chan struct{})
+	// Held from the signal until exit, so the run cannot return and end the
+	// process while the removal is still going.
+	var cleaning sync.Mutex
 	go func() {
 		select {
 		case <-sig:
+			cleaning.Lock()
 			cancel()
-			for i := 0; i < 5 && os.RemoveAll(dir) != nil; i++ {
-				time.Sleep(20 * time.Millisecond)
+			// An export may still be writing into dir. After the rename its
+			// next create fails, so the removal cannot lose the race.
+			if gone := dir + ".gone"; os.Rename(dir, gone) == nil {
+				os.RemoveAll(gone)
 			}
+			os.RemoveAll(dir)
 			os.Exit(1)
 		case <-done:
 		}
 	}()
 	return ctx, func() {
+		cleaning.Lock()
+		defer cleaning.Unlock()
 		cancel()
 		os.RemoveAll(dir)
 		signal.Stop(sig)

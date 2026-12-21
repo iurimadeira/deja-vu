@@ -48,6 +48,7 @@ func newFakeRemote(t *testing.T) fakeRemote {
 
 	q := shellQuote
 	writeFile(t, filepath.Join(localBin, "ssh"), fmt.Sprintf(`#!/bin/sh
+while [ "${1#-}" != "$1" ]; do shift; done
 shift
 exec env -i HOME=%s TMPDIR=%s PATH=%s:/usr/bin:/bin sh -c "$*"
 `, q(home), q(r.tmp), q(r.bin)), 0o755)
@@ -94,6 +95,18 @@ func (r fakeRemote) heal(t *testing.T, what string) {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func (r fakeRemote) appendProfile(t *testing.T, line string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(r.root, "remote-home", ".profile"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -184,6 +197,28 @@ func TestSyncSSHPushTransferFailureLeavesNoTempDir(t *testing.T) {
 	}
 	if !strings.Contains(r.receivedText(t), "sshneedle") {
 		t.Fatal("records from the failed push were not resent")
+	}
+	r.assertNoTempDirs(t)
+}
+
+func TestSyncSSHKeepsLoginProfileAwayFromTheStream(t *testing.T) {
+	r := newFakeRemote(t)
+	r.appendProfile(t, "echo welcome; head -c 1 >/dev/null")
+	if err := runSyncSSH(index.DefaultDir(), []string{"fakehost"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.receivedText(t), "sshneedle") {
+		t.Fatal("remote did not import the pushed records")
+	}
+	if err := runSyncSSH(index.DefaultDir(), []string{"fakehost", "--pull"}); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := index.Search(index.DefaultDir(), search.Options{Query: "pullneedle", All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ss) != 1 {
+		t.Fatalf("pulled session not searchable: %#v", ss)
 	}
 	r.assertNoTempDirs(t)
 }
