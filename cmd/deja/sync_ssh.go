@@ -239,6 +239,8 @@ func untarJSONL(r io.Reader, dir string) error {
 	if err != nil {
 		return err
 	}
+	// bsdtar pads its last block with zeros after the gzip trailer.
+	zr.Multistream(false)
 	tr := tar.NewReader(zr)
 	for {
 		h, err := tr.Next()
@@ -257,7 +259,10 @@ func untarJSONL(r io.Reader, dir string) error {
 		}
 	}
 	// Read to the gzip trailer so its checksum is verified.
-	_, err = io.Copy(io.Discard, zr)
+	if _, err := io.Copy(io.Discard, zr); err != nil {
+		return err
+	}
+	_, err = io.Copy(io.Discard, r)
 	return err
 }
 

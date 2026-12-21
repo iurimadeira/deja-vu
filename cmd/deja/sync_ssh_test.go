@@ -185,6 +185,8 @@ func TestUntarJSONLKeepsOnlyRegularJSONLFiles(t *testing.T) {
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// bsdtar pads its last block with zeros after the gzip trailer.
+	b.Write(make([]byte, 1024))
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "in")
 	if err := os.Mkdir(dir, 0o700); err != nil {
